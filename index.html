@@ -1928,11 +1928,28 @@ function addStop() {
       return byCity || loc;
     }
 
-    function buildScannedStop(part, activity, invoice) {
+    // The loading city is never written on the ticket; drivers write one word
+    // in the RACK box. Turn that word into the full location. Matching is
+    // loose (first letters) so small handwriting misreads still land right.
+    function rackToLocation(v) {
+      const raw = cleanScanText(v, 30);
+      if (!raw) return "";
+      const k = raw.toLowerCase().replace(/[^a-z]/g, "");
+      let loc = "";
+      if (k.startsWith("vin")) loc = "Vinvale, CA";
+      else if (k.startsWith("mont")) loc = "Montebello, CA";
+      else if (k.startsWith("wil")) loc = "Wilmington, CA";
+      else if (k.startsWith("vop")) loc = "Vopak (Long Beach, CA)";
+      else if (k === "hb" || k.startsWith("hunt")) loc = "Huntington Beach, CA";
+      else loc = raw.replace(/\b\w/g, c => c.toUpperCase()) + ", CA";
+      return findKnownLocation(loc) || loc;
+    }
+
+    function buildScannedStop(part, activity, invoice, rack) {
       if (!part || typeof part !== "object") return null;
       const s = {
         id: 0,
-        location: matchScanLocation(part.location),
+        location: rack ? rackToLocation(rack) : matchScanLocation(part.location),
         invoice: invoice,
         arrived: cleanScanTime(part.arrived),
         left: cleanScanTime(part.left),
@@ -1962,7 +1979,7 @@ function addStop() {
     function applyScanResult(data) {
       if (!data || typeof data !== "object") throw new Error("The scanner's answer was empty.");
       const invoice = cleanScanInvoice(data.order_number);
-      const loading = buildScannedStop(data.loading, "Loading", invoice);
+      const loading = buildScannedStop(data.loading, "Loading", invoice, data.rack);
       const unloading = buildScannedStop(data.unloading, "Unloading", invoice);
       const found = [loading, unloading].filter(Boolean);
       if (!found.length) {
