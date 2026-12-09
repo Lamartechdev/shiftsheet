@@ -1296,6 +1296,7 @@ function undoLastSavedLocation() {
       "Loading",
       "Unloading",
       "Fuel",
+      "Switch Trucks",
       "Post-Trip Inspection",
       "Waiting",
       "Break"
@@ -1533,7 +1534,7 @@ let knownActivities = [...activityOptions, ...loadCustomActivities(), "Other"];
           </div>
 
           <label>Comments / Activity</label>
-         <select onchange="updateStop(${stop.id}, 'activity', this.value); toggleOther(this, 'actOther_${stop.id}'); carryInvoiceForward(${index}); toggleFuelFields(this, 'fuelFields_${stop.id}')">
+         <select onchange="updateStop(${stop.id}, 'activity', this.value); toggleOther(this, 'actOther_${stop.id}'); carryInvoiceForward(${index}); toggleFuelFields(this, 'fuelFields_${stop.id}'); toggleSwitchFields(${stop.id}, this.value)">
             <option value="">— Select —</option>
             ${knownActivities.map(a => `<option value="${a}" ${activityValue === a || (isOtherAct && a === "Other") ? "selected" : ""}>${a}</option>`).join("")}
           </select>
@@ -1558,7 +1559,23 @@ let knownActivities = [...activityOptions, ...loadCustomActivities(), "Other"];
               </div>
             </div>
           </div>
-          <label>Odometer (Miles)</label>
+          <div class="${activityValue === "Switch Trucks" ? "" : "hidden"}" id="switchFields_${stop.id}">
+            <div class="row">
+              <div>
+                <label>Old truck odometer</label>
+                <input type="number" inputmode="numeric" value="${stop.oldTruckEndOdo || ""}"
+                       placeholder="Ending reading"
+                       oninput="updateStop(${stop.id}, 'oldTruckEndOdo', this.value); updateTotals()">
+              </div>
+              <div>
+                <label>New truck #</label>
+                <input type="text" value="${escapeHtml(stop.newTruck || "")}"
+                       placeholder="Truck number"
+                       oninput="updateStop(${stop.id}, 'newTruck', this.value); updateTotals(); updateHeaderSummary()">
+              </div>
+            </div>
+          </div>
+          <label id="odoLabel_${stop.id}">${activityValue === "Switch Trucks" ? "New truck starting odometer" : "Odometer (Miles)"}</label>
           <input type="number" inputmode="numeric" value="${stop.odometer || ""}"
                  class="${index > 0 && !stop.odoTouched ? "odo-untouched" : ""}"
                  placeholder="${index === 0 ? "Starting mileage" : "Confirm or edit"}"
@@ -1603,6 +1620,55 @@ let knownActivities = [...activityOptions, ...loadCustomActivities(), "Other"];
         other.value = "";
       }
     }
+    function toggleSwitchFields(id, value) {
+      const isSwitch = value === "Switch Trucks";
+      const box = document.getElementById(`switchFields_${id}`);
+      const label = document.getElementById(`odoLabel_${id}`);
+      if (box) box.classList.toggle("hidden", !isSwitch);
+      if (label) label.textContent = isSwitch ? "New truck starting odometer" : "Odometer (Miles)";
+      updateTotals();
+      updateHeaderSummary();
+    }
+
+    // Miles are counted per truck. A "Switch Trucks" stop closes the old
+    // truck's run at its ending reading and starts the new truck's run at
+    // the stop's odometer (the new truck's starting reading).
+    function computeMileage() {
+      const segments = [];
+      let truck = (document.getElementById("truckNum")?.value || "").trim();
+      let start = null, last = null;
+      const closeSegment = (endReading) => {
+        if (start !== null && endReading !== null) {
+          segments.push({ truck, start, end: endReading, miles: endReading - start });
+        }
+      };
+      stops.forEach(s => {
+        const o = parseInt(s.odometer, 10);
+        if (s.activity === "Switch Trucks") {
+          const oldEnd = parseInt(s.oldTruckEndOdo, 10);
+          closeSegment(!isNaN(oldEnd) ? oldEnd : last);
+          truck = (s.newTruck || "").trim();
+          start = isNaN(o) ? null : o;
+          last = start;
+          return;
+        }
+        if (!isNaN(o)) {
+          if (start === null) start = o;
+          last = o;
+        }
+      });
+      closeSegment(last);
+      const total = segments.reduce((sum, seg) => sum + seg.miles, 0);
+      return { total, segments };
+    }
+
+    function trucksUsedLabel() {
+      const first = (document.getElementById("truckNum")?.value || "").trim();
+      const all = [first, ...stops.filter(s => s.activity === "Switch Trucks").map(s => (s.newTruck || "").trim())]
+        .filter(Boolean);
+      return all.join(" → ");
+    }
+
     function toggleFuelFields(selectEl, fuelFieldsId) {
       const fuelFields = document.getElementById(fuelFieldsId);
       if (selectEl.value === "Fuel") {
@@ -1698,7 +1764,9 @@ function addStop() {
         odometer: prevOdo,
         odoTouched: false,
         fuelGallons: "",
-        defGallons: ""
+        defGallons: "",
+        oldTruckEndOdo: "",
+        newTruck: ""
       };
       stops.push(newStop);
       openStopId = newStop.id;
@@ -1774,15 +1842,7 @@ function addStop() {
         totalMins = calcDuration(stops[0].arrived, stops[stops.length - 1].left) || 0;
       }
       document.getElementById("totalTimeDisplay").textContent = minutesToHHMM(totalMins);
-      let startOdo = null, endOdo = null;
-      stops.forEach(s => {
-        const o = parseInt(s.odometer, 10);
-        if (!isNaN(o)) {
-          if (startOdo === null) startOdo = o;
-          endOdo = o;
-        }
-      });
-      const miles = (startOdo !== null && endOdo !== null) ? endOdo - startOdo : 0;
+      const miles = computeMileage().total;
       document.getElementById("totalMilesDisplay").textContent = miles >= 0 ? miles : 0;
       const countEl = document.getElementById("stopCountDisplay");
       if (countEl) countEl.textContent = stops.length;
@@ -2115,7 +2175,8 @@ function addStop() {
 
       document.getElementById("summaryName").textContent = name;
       const truckParts = [];
-      if (truck) truckParts.push("Truck " + truck);
+      const trucksUsed = trucksUsedLabel();
+      if (trucksUsed) truckParts.push("Truck " + trucksUsed);
       if (trailer) truckParts.push("Trailer " + trailer);
       document.getElementById("summaryTruck").textContent = truckParts.join(" · ") || "Add truck and trailer";
 
@@ -2171,7 +2232,13 @@ function addStop() {
           endOdo = o;
         }
       });
-      const totalMiles = (startOdo !== null && endOdo !== null) ? endOdo - startOdo : 0;
+      const mileage = computeMileage();
+      const totalMiles = mileage.total;
+      const truckLabel = trucksUsedLabel() || truck;
+      const odometerSummary = mileage.segments.length > 1
+        ? mileage.segments.map(seg =>
+            `Truck ${escapeHtml(seg.truck || "?")}: ${seg.start} → ${seg.end} (${seg.miles} mi)<br>`).join("")
+        : `Starting Odometer: ${startOdo ?? "—"}<br>Ending Odometer: ${endOdo ?? "—"}<br>`;
 
       // Build printable HTML that approximates the company form
       // Rows sharing the same invoice # stay grouped together (no gap).
@@ -2215,6 +2282,13 @@ function addStop() {
           if (parts.length) activityCell += ` (${parts.join(", ")})`;
         }
 
+        if (s.activity === "Switch Trucks") {
+          const parts = [];
+          if (s.newTruck) parts.push(`to truck ${escapeHtml(s.newTruck)}`);
+          if (s.oldTruckEndOdo) parts.push(`old truck ended ${s.oldTruckEndOdo}`);
+          if (parts.length) activityCell += ` (${parts.join(", ")})`;
+        }
+
         const currInvoice = (s.invoice || "").trim();
         const isNewGroup = i > 0 && (currInvoice === "" || currInvoice !== prevInvoice);
 
@@ -2253,7 +2327,7 @@ function addStop() {
               <td><strong>NAME</strong> ${name}</td>
               
               <td><strong>DATE</strong> ${date}</td>
-              <td><strong>TRUCK #</strong> ${truck}</td>
+              <td><strong>TRUCK #</strong> ${escapeHtml(truckLabel)}</td>
               <td><strong>TRAILER #</strong> ${trailer}</td>
               <td><strong>${shiftType}</strong></td>
               <td><strong>${stateType}</strong></td>
@@ -2286,8 +2360,7 @@ function addStop() {
                 <strong>TOTAL</strong> ${minutesToHHMM(totalMins)}
               </td>
               <td style="border:1px solid #000; padding:8px;">
-                Starting Odometer: ${startOdo ?? "—"}<br>
-                Ending Odometer: ${endOdo ?? "—"}<br>
+                ${odometerSummary}
                 <strong>Total Miles: ${totalMiles}</strong>
               </td>
               <td style="border:1px solid #000; padding:8px;">
