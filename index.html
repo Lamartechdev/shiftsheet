@@ -1885,7 +1885,43 @@ function addStop() {
     function closeStop() {
       blurActiveField();
       openStopId = null;
+      if (sortStopsByTime()) saveProgress();
       renderAll();
+    }
+
+    // Puts stops in arrival-time order when the driver taps Done, so a
+    // forgotten stop added late lands in the right spot. Times count from
+    // the first stop's arrival, so a night shift that crosses midnight
+    // (22:00 ... 01:30) still sorts correctly. Stops with no arrival time
+    // stay where they are. Returns true if the order changed.
+    function sortStopsByTime() {
+      const anchorStop = stops.find(s => timeToMinutes(s.arrived) !== null);
+      if (!anchorStop) return false;
+      const anchor = timeToMinutes(anchorStop.arrived);
+      const slots = [];
+      const timed = [];
+      stops.forEach((s, i) => {
+        const m = timeToMinutes(s.arrived);
+        if (m !== null) {
+          slots.push(i);
+          timed.push({ stop: s, key: (m - anchor + 1440) % 1440, pos: i });
+        }
+      });
+      timed.sort((a, b) => a.key - b.key || a.pos - b.pos);
+      let changed = false;
+      const sorted = stops.slice();
+      slots.forEach((slot, k) => {
+        if (sorted[slot] !== timed[k].stop) changed = true;
+        sorted[slot] = timed[k].stop;
+      });
+      if (!changed) return false;
+      stops = sorted;
+      // Redo the gray carry-over readings for the new order. Readings the
+      // driver typed (or the scanner read) are left alone.
+      for (let i = 1; i < stops.length; i++) {
+        if (!stops[i].odoTouched) stops[i].odometer = stops[i - 1].odometer || "";
+      }
+      return true;
     }
 
     // Fills a time field with the current time, in the same 24-hour
