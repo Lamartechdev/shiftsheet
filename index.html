@@ -804,7 +804,63 @@
       .time-row { flex-direction: column; }
       .now-btn { min-height: 44px; width: 100%; }
     }
-  </style>
+  
+    /* ===== Bottom bar: Timesheet / Reconciliation ===== */
+    .bottom-nav {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 2500;
+      display: grid; grid-template-columns: 1fr 1fr;
+      background: #fff; border-top: 1px solid var(--border);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    .bottom-nav button {
+      min-height: 58px; border: none; background: none; font: inherit;
+      font-size: 0.8rem; font-weight: 700; color: var(--muted);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer;
+    }
+    .bottom-nav button.is-active { color: var(--accent); }
+    .location-save-toast { bottom: calc(78px + env(safe-area-inset-bottom)); }
+    .app-main, .recon-main { padding-bottom: 120px; }
+
+    /* ===== Reconciliation ===== */
+    .recon-main { max-width: 640px; margin: 0 auto; padding: 16px 14px 120px; }
+    .recon-scan-btn {
+      width: 100%; min-height: 60px; border: none; border-radius: 14px;
+      background: var(--add); color: #12284B; font: inherit; font-size: 1.05rem; font-weight: 800;
+      display: flex; align-items: center; justify-content: center; gap: 10px; cursor: pointer;
+      box-shadow: 0 6px 16px rgba(255,138,31,0.3);
+    }
+    .recon-scan-btn.secondary { background: #fff; color: var(--accent); border: 2px solid var(--accent); box-shadow: none; }
+    .recon-scan-btn:disabled { opacity: 0.7; cursor: progress; }
+    .recon-hint { font-size: 0.85rem; color: var(--muted); margin: 8px 2px 0; }
+    .recon-big { text-align: center; padding: 6px 0 2px; }
+    .recon-big-num { font-size: 2.6rem; font-weight: 800; color: var(--primary); font-variant-numeric: tabular-nums; line-height: 1.1; }
+    .recon-big-label { font-size: 0.8rem; font-weight: 700; color: var(--muted); letter-spacing: 0.6px; text-transform: uppercase; }
+    .recon-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    .recon-table th { font-size: 0.75rem; color: var(--muted); text-align: right; font-weight: 700; padding: 6px 4px; }
+    .recon-table th:first-child, .recon-table td:first-child { text-align: left; }
+    .recon-table td { padding: 8px 4px; border-top: 1px solid var(--border); text-align: right; font-size: 0.95rem; }
+    .recon-table tr.total td { font-weight: 800; }
+    .recon-tank { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); }
+    .recon-tank:first-child { border-top: none; }
+    .recon-tank-name { font-weight: 700; font-size: 0.95rem; }
+    .recon-tank-sub { font-size: 0.8rem; color: var(--muted); }
+    .recon-tank-num { font-size: 1.5rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .recon-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .recon-tile { background: #F1F5FA; border-radius: 12px; padding: 10px 12px; }
+    .recon-tile-label { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+    .recon-tile-num { font-size: 1.3rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .recon-diff-ok { font-size: 0.8rem; font-weight: 700; color: #276749; }
+    .recon-diff-warn { font-size: 0.8rem; font-weight: 700; color: #B42318; }
+    .recon-flag { border: 2px solid #B42318 !important; background: #FEF3F2 !important; }
+    .recon-note { font-size: 0.85rem; color: var(--muted); margin-top: 8px; }
+    .recon-actions { display: flex; gap: 8px; margin-top: 12px; }
+    .recon-actions > button { flex: 1; }
+    .recon-load-title { font-weight: 800; font-size: 1.05rem; }
+    .recon-status { display: inline-block; font-size: 0.75rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: #FFF4E5; color: #8A4B00; }
+    .recon-status.done { background: #E8F5EC; color: #276749; }
+    .recon-edit { width: 90px; text-align: right; padding: 6px 8px; font: inherit; border: 1px solid var(--border); border-radius: 8px; }
+    @media print { .bottom-nav, .recon-main { display: none !important; } }
+</style>
 </head>
 <body>
   <div id="passcodeOverlay" style="position:fixed; top:0; left:0; width:100%; height:100%; background:#1a365d; z-index:9999; display:flex; align-items:center; justify-content:center; flex-direction:column; padding:20px; text-align:center;">
@@ -1024,6 +1080,25 @@
     <button type="button" class="btn" id="clearAllBtn">Clear All / Start New Shift</button>
   </div>
   </main>
+
+  <!-- ===== RECONCILIATION (second tool) ===== -->
+  <section class="recon-main no-print hidden" id="reconView" aria-label="Reconciliation">
+    <h2 class="section-label">Reconciliation</h2>
+    <div id="reconContent"></div>
+    <input type="file" id="reconInput" class="visually-hidden-input" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
+  </section>
+
+  <!-- ===== BOTTOM BAR ===== -->
+  <nav class="bottom-nav no-print" aria-label="Tools">
+    <button type="button" id="navTimesheet" class="is-active" onclick="showTool('timesheet')">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>
+      Timesheet
+    </button>
+    <button type="button" id="navRecon" onclick="showTool('recon')">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11z"/></svg>
+      Reconciliation
+    </button>
+  </nav>
 
   <!-- PRINT VIEW (hidden until needed) -->
   <div id="printView" class="print-only"></div>
@@ -2688,6 +2763,10 @@ function addStop() {
       // Reset stops
       stops = [];
       nextId = 1;
+      // Leftover reconciliation loads clear with the new shift
+      reconLoads = [];
+      reconOpenId = null;
+      saveRecon();
 
       // Reset header fields
       document.getElementById("driverName").value = "";
@@ -2710,6 +2789,362 @@ function addStop() {
       headerExpanded = true;
       updateHeaderSummary();
     }
+
+    // ========== TOOLS: bottom bar ==========
+    function showTool(tool) {
+      const recon = tool === "recon";
+      document.querySelector(".app-main").classList.toggle("hidden", recon);
+      document.querySelector(".totals-strip").classList.toggle("hidden", recon);
+      document.getElementById("reconView").classList.toggle("hidden", !recon);
+      document.getElementById("navTimesheet").classList.toggle("is-active", !recon);
+      document.getElementById("navRecon").classList.toggle("is-active", recon);
+      document.getElementById("appSubtitle").textContent = recon ? "Reconciliation" : "Driver Timesheet";
+      if (recon) renderRecon();
+      window.scrollTo(0, 0);
+    }
+
+    // ========== RECONCILIATION ==========
+    // One load card per BOL. Scan the BOL right after loading (net gallons
+    // for the delivery ticket), then the before/after Veeder-Roots after the
+    // drop. Cards live on this phone only and clear when finished or when a
+    // new shift starts.
+    const RECON_KEY = "shiftSheetRecon";
+    let reconLoads = [];
+    let reconOpenId = null;
+    let reconEditing = false;
+    let reconBusy = "";
+    let reconScanMode = "bol";
+
+    function loadRecon() {
+      try { reconLoads = JSON.parse(localStorage.getItem(RECON_KEY) || "[]") || []; }
+      catch (e) { reconLoads = []; }
+      if (!Array.isArray(reconLoads)) reconLoads = [];
+    }
+    function saveRecon() {
+      try { localStorage.setItem(RECON_KEY, JSON.stringify(reconLoads)); } catch (e) {}
+    }
+    function fmtGal(n) {
+      return (typeof n === "number" && isFinite(n)) ? Math.round(n).toLocaleString("en-US") : "—";
+    }
+    function signed(n) { return (n > 0 ? "+" : n < 0 ? "−" : "±") + fmtGal(Math.abs(n)); }
+    function toNum(v) {
+      if (isEmptyScanValue(v)) return null;
+      const n = parseFloat(String(v).replace(/[^0-9.\-]/g, ""));
+      return isFinite(n) ? n : null;
+    }
+    function titleCase(t) {
+      return String(t || "").toLowerCase().replace(/\b\w+/g, w => w.length <= 2 ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1));
+    }
+    // Groups tanks and BOL lines into the same buckets so they can be compared.
+    function gradeOf(name) {
+      const t = String(name || "").toUpperCase();
+      if (/WASTE|USED OIL/.test(t)) return "Waste";
+      if (/E85|FLEX/.test(t)) return "E85";
+      if (/DIESEL|DSL|ULSD|B20|B5|BIO/.test(t)) return "Diesel";
+      if (/PREM|SUPREME|SUPER|\b9[1-3]\b/.test(t)) return "91";
+      if (/MID|PLUS|\b89\b/.test(t)) return "89";
+      if (/UNL|REG|\bUL\b|\b8[5-7]\b|GAS/.test(t)) return "87";
+      return titleCase(t) || "Other";
+    }
+    function gradeLabel(g) { return /^\d+$/.test(g) ? g : g; }
+
+    function reconLoad(id) { return reconLoads.find(l => l.id === id); }
+
+    function reconTotals(load) {
+      let gross = 0, net = 0;
+      (load.products || []).forEach(p => { gross += p.gross || 0; net += p.net || 0; });
+      return { gross, net };
+    }
+
+    // Pairs the two printouts by tank number and works out what went in.
+    function reconCompute(load) {
+      const r = load.reports || [];
+      if (r.length < 2) return null;
+      let before = r[0], after = r[1];
+      const ta = timeToMinutes(before.time), tb = timeToMinutes(after.time);
+      if (ta !== null && tb !== null && !isNaN(ta) && !isNaN(tb)) {
+        const gap = (tb - ta + 1440) % 1440;
+        if (gap > 720) { const x = before; before = after; after = x; }
+      }
+      const beforeByTank = {};
+      (before.tanks || []).forEach(t => { beforeByTank[t.tank] = t; });
+      const tanks = [];
+      (after.tanks || []).forEach(t => {
+        const b = beforeByTank[t.tank];
+        if (!b || b.volume === null || t.volume === null) return;
+        tanks.push({ tank: t.tank, product: t.product || b.product || "", grade: gradeOf(t.product || b.product),
+                     before: b.volume, after: t.volume, delta: t.volume - b.volume });
+      });
+      const loaded = {};
+      (load.products || []).forEach(p => {
+        const g = gradeOf(p.grade || p.description);
+        loaded[g] = (loaded[g] || 0) + (p.gross || 0);
+      });
+      const grades = {};
+      tanks.forEach(t => {
+        if (!grades[t.grade]) grades[t.grade] = { grade: t.grade, delivered: 0, tanks: [], moved: false };
+        grades[t.grade].delivered += t.delta;
+        grades[t.grade].tanks.push(t.tank);
+        if (t.delta !== 0) grades[t.grade].moved = true;
+      });
+      tanks.forEach(t => { t.notOnBol = t.delta >= 50 && !(t.grade in loaded); });
+      const gradeList = Object.values(grades).filter(g => g.moved || (g.grade in loaded)).map(g => {
+        const l = loaded[g.grade];
+        const diff = (l === undefined) ? null : g.delivered - l;
+        return { ...g, loaded: l, diff, warn: diff === null ? g.delivered >= 50 : Math.abs(diff) >= 300 };
+      });
+      return { before, after, tanks, gradeList };
+    }
+
+    function renderRecon() {
+      const box = document.getElementById("reconContent");
+      if (!box) return;
+      const load = reconOpenId ? reconLoad(reconOpenId) : null;
+      box.innerHTML = load ? renderReconLoad(load) : renderReconHome();
+    }
+
+    function renderReconHome() {
+      const busy = reconBusy === "bol";
+      let html = `
+        <button type="button" class="recon-scan-btn" onclick="startReconScan('bol')" ${reconBusy ? "disabled" : ""}>
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+          ${busy ? "Reading BOL…" : "Scan your BOL"}
+        </button>
+        <p class="recon-hint">Scan it right after loading to get your net gallons. Scan the Veeder-Roots after you drop.</p>`;
+      if (reconLoads.length) {
+        html += `<h2 class="section-label">Today's loads</h2>`;
+        reconLoads.forEach(l => {
+          const t = reconTotals(l);
+          const done = (l.reports || []).length >= 2;
+          html += `
+            <div class="card" style="cursor:pointer" onclick="openReconLoad(${l.id})">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+                <div>
+                  <div class="recon-load-title">${escapeHtml(l.station || "Load")}</div>
+                  <div class="recon-tank-sub">Net ${fmtGal(t.net)} gal · Gross ${fmtGal(t.gross)} gal</div>
+                </div>
+                <span class="recon-status ${done ? "done" : ""}">${done ? "Ready" : "Waiting on Veeder-Roots"}</span>
+              </div>
+            </div>`;
+        });
+        html += `<button type="button" class="btn btn-secondary" style="margin-top:6px" onclick="clearAllRecon()">Clear all loads</button>`;
+      }
+      html += `<p class="recon-note">Saved on this phone only.</p>`;
+      return html;
+    }
+
+    function editCell(loadId, kind, idx, field, value) {
+      return `<input type="number" inputmode="numeric" class="recon-edit" value="${value === null || value === undefined ? "" : Math.round(value)}"
+                onchange="reconEdit(${loadId}, '${kind}', ${idx}, '${field}', this.value)">`;
+    }
+
+    function renderReconLoad(load) {
+      const t = reconTotals(load);
+      const reports = load.reports || [];
+      const result = reconCompute(load);
+      const ed = reconEditing;
+      let rows = (load.products || []).map((p, i) => `
+          <tr>
+            <td>${escapeHtml(p.grade || gradeOf(p.description))}</td>
+            <td>${ed ? editCell(load.id, "bol", i, "gross", p.gross) : fmtGal(p.gross)}</td>
+            <td>${ed ? editCell(load.id, "bol", i, "net", p.net) : fmtGal(p.net)}</td>
+          </tr>`).join("");
+      let html = `
+        <div class="card-title-row">
+          <div class="recon-load-title">${escapeHtml(load.station || "Load")}</div>
+          <button type="button" class="soft-btn" onclick="closeReconLoad()">Back</button>
+        </div>
+        <div class="card">
+          <div class="recon-big">
+            <div class="recon-big-label">Net gallons</div>
+            <div class="recon-big-num">${fmtGal(t.net)}</div>
+          </div>
+          <table class="recon-table" style="margin-top:8px">
+            <tr><th>Loaded</th><th>Gross</th><th>Net</th></tr>
+            ${rows}
+            <tr class="total"><td>Total</td><td>${fmtGal(t.gross)}</td><td>${fmtGal(t.net)}</td></tr>
+          </table>
+        </div>`;
+
+      if (!result) {
+        const busy = reconBusy === "veeder";
+        const got = reports.length === 1
+          ? `<p class="recon-hint">Got the ${escapeHtml(reports[0].time || "first")} printout. Scan the other one.</p>` : "";
+        html += `
+          ${got}
+          <button type="button" class="recon-scan-btn" onclick="startReconScan('veeder')" ${reconBusy ? "disabled" : ""}>
+            ${busy ? "Reading Veeder-Roots…" : reports.length === 1 ? "Scan the other Veeder-Root" : "Scan Veeder-Roots now"}
+          </button>
+          <p class="recon-hint">Both printouts in one photo works, or one at a time.</p>
+          <div class="recon-actions">
+            <button type="button" class="soft-btn" onclick="closeReconLoad()">Later</button>
+            <button type="button" class="soft-btn" onclick="reconEditing=!reconEditing; renderRecon()">${ed ? "Done fixing" : "Fix numbers"}</button>
+          </div>`;
+      } else {
+        const moved = result.tanks.filter(x => x.delta !== 0);
+        const still = result.tanks.filter(x => x.delta === 0);
+        const beforeIdx = reports.indexOf(result.before), afterIdx = reports.indexOf(result.after);
+        html += `<h2 class="section-label">Delivered · ${escapeHtml(result.before.time || "")} → ${escapeHtml(result.after.time || "")}</h2>
+          <div class="card">` +
+          (moved.length ? moved.map(x => `
+            <div class="recon-tank ${x.notOnBol ? "recon-flag" : ""}" style="${x.notOnBol ? "padding:10px;border-radius:10px;" : ""}">
+              <div>
+                <div class="recon-tank-name">T${escapeHtml(x.tank)} ${escapeHtml(titleCase(x.product))}</div>
+                <div class="recon-tank-sub">${ed
+                  ? `${editCell(load.id, "tank", beforeIdx, x.tank, x.before)} → ${editCell(load.id, "tank", afterIdx, x.tank, x.after)}`
+                  : `${fmtGal(x.before)} → ${fmtGal(x.after)}`}</div>
+                ${x.notOnBol ? `<div class="recon-diff-warn">Not on your BOL. Check this tank.</div>` : ""}
+              </div>
+              <div class="recon-tank-num">${signed(x.delta).replace("+", "")}</div>
+            </div>`).join("") : `<p class="recon-note">No tank changed between the two printouts.</p>`) +
+          `</div>`;
+        if (result.gradeList.length) {
+          html += `<div class="recon-grid">` + result.gradeList.map(g => `
+            <div class="recon-tile ${g.warn ? "recon-flag" : ""}">
+              <div class="recon-tile-label">${escapeHtml(gradeLabel(g.grade))} total${g.tanks.length > 1 ? ` (T${g.tanks.join("+T")})` : ""}</div>
+              <div class="recon-tile-num">${fmtGal(g.delivered)}</div>
+              ${g.loaded === undefined
+                ? `<div class="recon-diff-warn">Not loaded</div>`
+                : `<div class="${g.warn ? "recon-diff-warn" : "recon-diff-ok"}">Loaded ${fmtGal(g.loaded)} · ${signed(g.diff)}</div>`}
+            </div>`).join("") + `</div>`;
+        }
+        if (still.length) {
+          html += `<p class="recon-note">No change: ${still.map(x => `T${escapeHtml(x.tank)} ${escapeHtml(titleCase(x.product))}`).join(", ")}</p>`;
+        }
+        html += `
+          <div class="recon-actions">
+            <button type="button" class="soft-btn" onclick="reconEditing=!reconEditing; renderRecon()">${ed ? "Done fixing" : "Fix numbers"}</button>
+            <button type="button" class="soft-btn" onclick="rescanVeeder(${load.id})">Rescan</button>
+          </div>
+          <button type="button" class="btn btn-primary" style="margin-top:10px" onclick="finishReconLoad(${load.id})">Finish load</button>`;
+      }
+      html += `<button type="button" class="btn btn-secondary" style="margin-top:8px" onclick="deleteReconLoad(${load.id})">Delete this load</button>`;
+      return html;
+    }
+
+    function openReconLoad(id) { reconOpenId = id; reconEditing = false; renderRecon(); window.scrollTo(0, 0); }
+    function closeReconLoad() { reconOpenId = null; reconEditing = false; renderRecon(); }
+    function finishReconLoad(id) {
+      reconLoads = reconLoads.filter(l => l.id !== id);
+      saveRecon(); closeReconLoad();
+      showScanToast("Load finished and cleared.", false);
+    }
+    function deleteReconLoad(id) {
+      if (!window.confirm("Delete this load? Its numbers will be gone.")) return;
+      reconLoads = reconLoads.filter(l => l.id !== id);
+      saveRecon(); closeReconLoad();
+    }
+    function clearAllRecon() {
+      if (!window.confirm("Clear all loads from Reconciliation?")) return;
+      reconLoads = []; saveRecon(); closeReconLoad();
+    }
+    function rescanVeeder(id) {
+      const load = reconLoad(id);
+      if (!load) return;
+      load.reports = []; saveRecon(); renderRecon();
+      startReconScan("veeder");
+    }
+    // "Fix numbers": the driver corrects a misread value before copying it.
+    function reconEdit(loadId, kind, idx, field, value) {
+      const load = reconLoad(loadId);
+      if (!load) return;
+      const n = toNum(value);
+      if (kind === "bol" && load.products[idx]) load.products[idx][field] = n;
+      if (kind === "tank" && load.reports[idx]) {
+        const tank = (load.reports[idx].tanks || []).find(t => String(t.tank) === String(field));
+        if (tank) tank.volume = n;
+      }
+      saveRecon(); renderRecon();
+    }
+
+    function startReconScan(mode) {
+      if (reconBusy) return;
+      blurActiveField();
+      if (navigator.onLine === false) {
+        showScanToast("You're offline. Scan once you have signal.", false);
+        return;
+      }
+      reconScanMode = mode;
+      const input = document.getElementById("reconInput");
+      input.value = "";
+      input.click();
+    }
+
+    function cleanBolResult(data) {
+      const products = (Array.isArray(data && data.products) ? data.products : []).map(p => ({
+        grade: cleanScanText(p && p.grade, 12),
+        description: cleanScanText(p && p.description, 60),
+        gross: toNum(p && p.gross),
+        net: toNum(p && p.net)
+      })).filter(p => p.gross !== null || p.net !== null);
+      return { station: cleanScanText(data && data.station, 60), products };
+    }
+    function cleanVeederResult(data) {
+      return (Array.isArray(data && data.reports) ? data.reports : []).map(r => ({
+        time: cleanScanTime(r && r.time),
+        tanks: (Array.isArray(r && r.tanks) ? r.tanks : []).map(t => ({
+          tank: parseInt(t && t.tank, 10),
+          product: cleanScanText(t && t.product, 40),
+          volume: toNum(t && t.volume)
+        })).filter(t => !isNaN(t.tank))
+      })).filter(r => r.tanks.length);
+    }
+
+    async function handleReconPhoto(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const mode = reconScanMode;
+      reconBusy = mode; renderRecon(); hideScanToast();
+      let timer = null;
+      try {
+        const image = await shrinkPhotoToJpeg(file);
+        const controller = new AbortController();
+        timer = setTimeout(() => controller.abort(), 45000);
+        let res;
+        try {
+          res = await fetch(SCAN_API_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mode: mode, image: image }),
+            signal: controller.signal
+          });
+        } catch (netErr) {
+          if (netErr && netErr.name === "AbortError") throw netErr;
+          throw new Error("Couldn't reach the scanner. Check your signal and try again.");
+        }
+        if (!res.ok) throw new Error(`The scanner had a problem (error ${res.status}). Try again.`);
+        let data;
+        try { data = JSON.parse(await res.text()); }
+        catch (e) { throw new Error("The scanner's answer couldn't be read. Try a clearer photo."); }
+
+        if (mode === "bol") {
+          const bol = cleanBolResult(data);
+          if (!bol.products.length) throw new Error("Couldn't read the gallons on that BOL. Try a clearer, flatter photo.");
+          const load = { id: Date.now(), createdAt: new Date().toISOString(), station: bol.station, products: bol.products, reports: [] };
+          reconLoads.unshift(load);
+          saveRecon();
+          reconOpenId = load.id;
+        } else {
+          const load = reconLoad(reconOpenId);
+          if (!load) throw new Error("That load was closed. Open it and scan again.");
+          const reports = cleanVeederResult(data);
+          if (!reports.length) throw new Error("Couldn't read the tank volumes. Try a clearer photo of the printouts.");
+          load.reports = (load.reports || []).concat(reports).slice(-2);
+          saveRecon();
+        }
+      } catch (err) {
+        let msg = err && err.message ? err.message : "Something went wrong reading that photo.";
+        if (err && err.name === "AbortError") msg = "The scan took too long. Check your signal and try again.";
+        console.error("ShiftSheet recon scan error:", err);
+        showScanToast(msg, false);
+      } finally {
+        clearTimeout(timer);
+        reconBusy = "";
+        input.value = "";
+        renderRecon();
+      }
+    }
+
     // ========== INIT ==========
     document.getElementById("addStopBtn").addEventListener("click", () => {
       blurActiveField();
@@ -2718,6 +3153,8 @@ function addStop() {
     });
     document.getElementById("scanTicketBtn").addEventListener("click", startScan);
     document.getElementById("scanTicketInput").addEventListener("change", (e) => handleScanPhoto(e.target));
+    document.getElementById("reconInput").addEventListener("change", (e) => handleReconPhoto(e.target));
+    loadRecon();
     document.getElementById("generateBtn").addEventListener("click", generateTimesheet);
     document.getElementById("clearAllBtn").addEventListener("click", clearAllShift);
     document.getElementById("helpBtn").addEventListener("click", openHelp);
