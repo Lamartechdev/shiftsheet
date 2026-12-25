@@ -860,6 +860,14 @@
     .recon-status.done { background: #E8F5EC; color: #276749; }
     .recon-edit { width: 90px; text-align: right; padding: 6px 8px; font: inherit; border: 1px solid var(--border); border-radius: 8px; }
     @media print { .bottom-nav, .recon-main { display: none !important; } }
+
+    /* Miles between stops */
+    .leg-connector { display: flex; align-items: center; gap: 6px; margin: -4px 0 8px 22px; color: var(--muted); font-size: 0.85rem; }
+    .leg-line { width: 2px; height: 18px; background: var(--border); border-radius: 1px; }
+    .leg-miles { font-weight: 700; color: var(--primary); font-variant-numeric: tabular-nums; }
+
+    .preload-check { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; font-weight: 600; color: var(--primary); margin: 8px 0 4px; }
+    .preload-check input { width: 20px; height: 20px; accent-color: var(--accent); }
 </style>
 </head>
 <body>
@@ -1073,6 +1081,7 @@
     <span id="scanTicketLabel">Scan delivery ticket</span>
   </button>
   <input type="file" id="scanTicketInput" class="visually-hidden-input" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
+  <label class="preload-check no-print" style="margin:-4px 2px 14px"><input type="checkbox" id="scanPreload"> Preload ticket</label>
 
   <!-- FINISH -->
   <div class="no-print">
@@ -1501,6 +1510,92 @@ let knownActivities = [...activityOptions, ...loadCustomActivities(), "Other"];
       return diff;
     }
 
+    // Total Mileage only shows on Unloading stops. It counts back to the
+    // last Loading stop; on a preload (no loading stop on this sheet) it
+    // counts from the first stop, the pre-trip at the yard. A "Switch
+    // Trucks" stop in between is handled by adding each truck's miles.
+    function isUnloadingStop(s) { return /unload/i.test(s && s.activity || ""); }
+    function isLoadingStop(s) { const a = s && s.activity || ""; return /load/i.test(a) && !/unload/i.test(a); }
+    function rangeMiles(a, b) {
+      let start = parseInt(stops[a].odometer, 10);
+      if (isNaN(start)) return null;
+      let total = 0;
+      for (let i = a + 1; i <= b; i++) {
+        const s = stops[i];
+        if (s.activity === "Switch Trucks") {
+          const oldEnd = parseInt(s.oldTruckEndOdo, 10);
+          const newStart = parseInt(s.odometer, 10);
+          if (isNaN(oldEnd) || isNaN(newStart)) return null;
+          total += oldEnd - start;
+          start = newStart;
+        }
+      }
+      const end = parseInt(stops[b].odometer, 10);
+      if (isNaN(end)) return null;
+      return total + (end - start);
+    }
+    // On a preload the previous driver loaded the truck, so the miles start
+    // at their rack reading (copied off the ticket), not at the yard.
+    function legRef(index) {
+      for (let i = index - 1; i >= 0; i--) if (isLoadingStop(stops[i])) return i;
+      return -1;
+    }
+    function legMiles(index) {
+      const cur = stops[index];
+      if (index <= 0 || !cur || !isUnloadingStop(cur)) return null;
+      if (cur.preload) {
+        const start = parseInt(cur.preloadOdo, 10), end = parseInt(cur.odometer, 10);
+        return (isNaN(start) || isNaN(end)) ? null : end - start;
+      }
+      const ref = legRef(index);
+      return ref < 0 ? null : rangeMiles(ref, index);
+    }
+    function legMilesText(index) {
+      const m = legMiles(index);
+      if (m === null) return "—";
+      if (m < 0) return `${m.toLocaleString("en-US")} mi (check odometer)`;
+      return `${m.toLocaleString("en-US")} mi`;
+    }
+    function refreshLegMiles() {
+      stops.forEach((s, i) => {
+        const el = document.getElementById(`legMiles_${s.id}`);
+        if (el) {
+          el.textContent = `Total Mileage: ${legMilesText(i)}`;
+          el.classList.toggle("hidden", !(i > 0 && isUnloadingStop(s)));
+        }
+        const row = document.getElementById(`preloadRow_${s.id}`);
+        if (row) row.classList.toggle("hidden", !showPreloadRow(s, i));
+      });
+    }
+    function legConnector(index) {
+      const m = legMiles(index);
+      if (m === null || m <= 0) return "";
+      return `<div class="leg-connector" aria-label="${m} miles from the previous stop">
+        <span class="leg-line"></span>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
+        <span class="leg-miles">${m.toLocaleString("en-US")} mi</span>
+        ${stops[index].preload ? `<span>from preload</span>` : ""}
+        ${stops[index].preload ? "" : (() => { const r = legRef(index); if (r < 0) return ""; const place = (stops[r].location || "").replace(/[,\s]+$/, "").replace(/,\s*[A-Z]{2}$/, "");
+          return (r !== index - 1 && place && place !== "Other") ? `<span>from ${escapeHtml(place)}</span>` : ""; })()}
+      </div>`;
+    }
+
+    // Preload only applies to the first drop of the shift (stop 2), so the
+    // option stays out of the way on every later unloading stop.
+    function showPreloadRow(s, i) {
+      return !!s && isUnloadingStop(s) && (i === 1 || !!s.preload);
+    }
+
+    function setPreload(id, on) {
+      const stop = stops.find(s => s.id === id);
+      if (!stop) return;
+      stop.preload = !!on;
+      const box = document.getElementById(`preloadFields_${id}`);
+      if (box) box.classList.toggle("hidden", !on);
+      saveProgress();
+      updateTotals();
+    }
+
     function getPreviousOdometer(index) {
       if (index === 0) return "";
       return stops[index - 1].odometer || "";
@@ -1606,6 +1701,15 @@ let knownActivities = [...activityOptions, ...loadCustomActivities(), "Other"];
 
           <div class="calc-box" id="duration_${stop.id}">
             Total Time: ${stop.durationFormatted || "—"}
+          </div>
+          <div class="calc-box ${!isFirst && isUnloadingStop(stop) ? "" : "hidden"}" id="legMiles_${stop.id}" style="margin-top:6px">Total Mileage: ${legMilesText(index)}</div>
+          <div class="preload-row ${showPreloadRow(stop, index) ? "" : "hidden"}" id="preloadRow_${stop.id}">
+            <label class="preload-check"><input type="checkbox" ${stop.preload ? "checked" : ""} onchange="setPreload(${stop.id}, this.checked)"> Preload</label>
+            <div class="${stop.preload ? "" : "hidden"}" id="preloadFields_${stop.id}">
+              <label>Loading odometer</label>
+              <input type="number" inputmode="numeric" value="${stop.preloadOdo || ""}" placeholder="From the ticket"
+                     oninput="updateStop(${stop.id}, 'preloadOdo', this.value); updateTotals()">
+            </div>
           </div>
 
           <label>Comments / Activity</label>
@@ -1912,6 +2016,7 @@ function addStop() {
       saveProgress();
     }
    function updateTotals() {
+      refreshLegMiles();
       let totalMins = 0;
       if (stops.length > 0 && stops[0].arrived && stops[stops.length - 1].left) {
         totalMins = calcDuration(stops[0].arrived, stops[stops.length - 1].left) || 0;
@@ -1925,7 +2030,7 @@ function addStop() {
 
     function renderAll() {
       const container = document.getElementById("stopsContainer");
-      container.innerHTML = stops.map((s, i) => renderStop(s, i)).join("");
+      container.innerHTML = stops.map((s, i) => (i > 0 ? legConnector(i) : "") + renderStop(s, i)).join("");
       updateTotals();
     }
 
@@ -2150,8 +2255,17 @@ function addStop() {
     function applyScanResult(data) {
       if (!data || typeof data !== "object") throw new Error("The scanner's answer was empty.");
       const invoice = cleanScanInvoice(data.order_number);
-      const loading = buildScannedStop(data.loading, "Loading", invoice, data.rack);
+      const preloadBox = document.getElementById("scanPreload");
+      const isPreload = !!(preloadBox && preloadBox.checked);
+      // Preload: the loading half is the previous driver's, so only the
+      // unloading stop is added, carrying their rack odometer for the miles.
+      const loading = isPreload ? null : buildScannedStop(data.loading, "Loading", invoice, data.rack);
       const unloading = buildScannedStop(data.unloading, "Unloading", invoice);
+      if (isPreload && unloading) {
+        unloading.preload = true;
+        unloading.preloadOdo = cleanScanOdometer(data.loading && data.loading.odometer) || "";
+      }
+      if (preloadBox) preloadBox.checked = false;
       const found = [loading, unloading].filter(Boolean);
       if (!found.length) {
         throw new Error("Couldn't read the times or mileage on that ticket. Try a clearer, flatter photo.");
@@ -2849,6 +2963,11 @@ function addStop() {
     function gradeLabel(g) { return /^\d+$/.test(g) ? g : g; }
 
     function reconLoad(id) { return reconLoads.find(l => l.id === id); }
+    function reconLoadTitle(l) {
+      if (l.station) return l.station;
+      const d = new Date(l.createdAt || Date.now());
+      return "Load at " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+    }
 
     function reconTotals(load) {
       let gross = 0, net = 0;
@@ -2887,13 +3006,15 @@ function addStop() {
         grades[t.grade].tanks.push(t.tank);
         if (t.delta !== 0) grades[t.grade].moved = true;
       });
-      tanks.forEach(t => { t.notOnBol = t.delta >= 50 && !(t.grade in loaded); });
+      const hasBol = (load.products || []).length > 0;
+      tanks.forEach(t => { t.notOnBol = hasBol && t.delta >= 50 && !(t.grade in loaded); });
       const gradeList = Object.values(grades).filter(g => g.moved || (g.grade in loaded)).map(g => {
         const l = loaded[g.grade];
         const diff = (l === undefined) ? null : g.delivered - l;
-        return { ...g, loaded: l, diff, warn: diff === null ? g.delivered >= 50 : Math.abs(diff) >= 300 };
+        const warn = !hasBol ? false : (diff === null ? g.delivered >= 50 : Math.abs(diff) >= 300);
+        return { ...g, loaded: l, diff, warn };
       });
-      return { before, after, tanks, gradeList };
+      return { before, after, tanks, gradeList, hasBol };
     }
 
     function renderRecon() {
@@ -2910,7 +3031,11 @@ function addStop() {
           <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
           ${busy ? "Reading BOL…" : "Scan your BOL"}
         </button>
-        <p class="recon-hint">Scan it right after loading to get your net gallons. Scan the Veeder-Roots after you drop.</p>`;
+        <button type="button" class="recon-scan-btn secondary" style="margin-top:10px" onclick="startReconScan('veeder')" ${reconBusy ? "disabled" : ""}>
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h10v18l-2-1.5L13 21l-2-1.5L9 21l-2-1.5V3z"/><path d="M10 8h4M10 12h4"/></svg>
+          ${reconBusy === "veeder" ? "Reading Veeder-Roots…" : "Scan Veeder-Roots"}
+        </button>
+        <p class="recon-hint">Start with whichever paper you have. The BOL gives your net gallons.</p>`;
       if (reconLoads.length) {
         html += `<h2 class="section-label">Today's loads</h2>`;
         reconLoads.forEach(l => {
@@ -2920,8 +3045,8 @@ function addStop() {
             <div class="card" style="cursor:pointer" onclick="openReconLoad(${l.id})">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
                 <div>
-                  <div class="recon-load-title">${escapeHtml(l.station || "Load")}</div>
-                  <div class="recon-tank-sub">Net ${fmtGal(t.net)} gal · Gross ${fmtGal(t.gross)} gal</div>
+                  <div class="recon-load-title">${escapeHtml(reconLoadTitle(l))}</div>
+                  <div class="recon-tank-sub">${(l.products || []).length ? `Net ${fmtGal(t.net)} gal · Gross ${fmtGal(t.gross)} gal` : "No BOL scanned"}</div>
                 </div>
                 <span class="recon-status ${done ? "done" : ""}">${done ? "Ready" : "Waiting on Veeder-Roots"}</span>
               </div>
@@ -2951,10 +3076,14 @@ function addStop() {
           </tr>`).join("");
       let html = `
         <div class="card-title-row">
-          <div class="recon-load-title">${escapeHtml(load.station || "Load")}</div>
+          <div class="recon-load-title">${escapeHtml(reconLoadTitle(load))}</div>
           <button type="button" class="soft-btn" onclick="closeReconLoad()">Back</button>
         </div>
-        <div class="card">
+        ${(load.products || []).length ? "" : `
+        <button type="button" class="recon-scan-btn secondary" style="margin-bottom:12px" onclick="startReconScan('bol')" ${reconBusy ? "disabled" : ""}>
+          ${reconBusy === "bol" ? "Reading BOL…" : "Add your BOL (net gallons)"}
+        </button>`}
+        <div class="card" style="${(load.products || []).length ? "" : "display:none"}">
           <div class="recon-big">
             <div class="recon-big-label">Net gallons</div>
             <div class="recon-big-num">${fmtGal(t.net)}</div>
@@ -3003,7 +3132,8 @@ function addStop() {
             <div class="recon-tile ${g.warn ? "recon-flag" : ""}">
               <div class="recon-tile-label">${escapeHtml(gradeLabel(g.grade))} total${g.tanks.length > 1 ? ` (T${g.tanks.join("+T")})` : ""}</div>
               <div class="recon-tile-num">${fmtGal(g.delivered)}</div>
-              ${g.loaded === undefined
+              ${!result.hasBol ? ""
+                : g.loaded === undefined
                 ? `<div class="recon-diff-warn">Not loaded</div>`
                 : `<div class="${g.warn ? "recon-diff-warn" : "recon-diff-ok"}">Loaded ${fmtGal(g.loaded)} · ${signed(g.diff)}</div>`}
             </div>`).join("") + `</div>`;
@@ -3120,15 +3250,27 @@ function addStop() {
         if (mode === "bol") {
           const bol = cleanBolResult(data);
           if (!bol.products.length) throw new Error("Couldn't read the gallons on that BOL. Try a clearer, flatter photo.");
-          const load = { id: Date.now(), createdAt: new Date().toISOString(), station: bol.station, products: bol.products, reports: [] };
-          reconLoads.unshift(load);
+          const open = reconOpenId ? reconLoad(reconOpenId) : null;
+          if (open && !(open.products || []).length) {
+            // Veeder-Roots were scanned first: add the BOL to that same load.
+            open.products = bol.products;
+            if (bol.station) open.station = bol.station;
+          } else {
+            const load = { id: Date.now(), createdAt: new Date().toISOString(), station: bol.station, products: bol.products, reports: [] };
+            reconLoads.unshift(load);
+            reconOpenId = load.id;
+          }
           saveRecon();
-          reconOpenId = load.id;
         } else {
-          const load = reconLoad(reconOpenId);
-          if (!load) throw new Error("That load was closed. Open it and scan again.");
           const reports = cleanVeederResult(data);
           if (!reports.length) throw new Error("Couldn't read the tank volumes. Try a clearer photo of the printouts.");
+          let load = reconOpenId ? reconLoad(reconOpenId) : null;
+          if (!load) {
+            // Veeder-Roots first, no BOL yet: start a new load card.
+            load = { id: Date.now(), createdAt: new Date().toISOString(), station: "", products: [], reports: [] };
+            reconLoads.unshift(load);
+            reconOpenId = load.id;
+          }
           load.reports = (load.reports || []).concat(reports).slice(-2);
           saveRecon();
         }
