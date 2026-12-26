@@ -1081,7 +1081,6 @@
     <span id="scanTicketLabel">Scan delivery ticket</span>
   </button>
   <input type="file" id="scanTicketInput" class="visually-hidden-input" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
-  <label class="preload-check no-print" style="margin:-4px 2px 14px"><input type="checkbox" id="scanPreload"> Preload ticket</label>
 
   <!-- FINISH -->
   <div class="no-print">
@@ -1583,13 +1582,29 @@ let knownActivities = [...activityOptions, ...loadCustomActivities(), "Other"];
     // Preload only applies to the first drop of the shift (stop 2), so the
     // option stays out of the way on every later unloading stop.
     function showPreloadRow(s, i) {
-      return !!s && isUnloadingStop(s) && (i === 1 || !!s.preload);
+      if (!s || !isUnloadingStop(s) || i <= 0) return false;
+      if (s.preload) return true;
+      for (let k = 0; k < i; k++) if (isUnloadingStop(stops[k])) return false;
+      return true;
     }
 
     function setPreload(id, on) {
       const stop = stops.find(s => s.id === id);
       if (!stop) return;
       stop.preload = !!on;
+      if (on) {
+        // A preload ticket scanned the normal way also added the previous
+        // driver's loading stop. Remove it and keep its rack reading.
+        const i = stops.indexOf(stop);
+        const prev = stops[i - 1];
+        if (prev && isLoadingStop(prev) && prev.needsCheck && (prev.invoice || "") === (stop.invoice || "")) {
+          if (!stop.preloadOdo && prev.odometer) stop.preloadOdo = prev.odometer;
+          stops.splice(i - 1, 1);
+          saveProgress();
+          renderAll();
+          return;
+        }
+      }
       const box = document.getElementById(`preloadFields_${id}`);
       if (box) box.classList.toggle("hidden", !on);
       saveProgress();
@@ -2255,8 +2270,7 @@ function addStop() {
     function applyScanResult(data) {
       if (!data || typeof data !== "object") throw new Error("The scanner's answer was empty.");
       const invoice = cleanScanInvoice(data.order_number);
-      const preloadBox = document.getElementById("scanPreload");
-      const isPreload = !!(preloadBox && preloadBox.checked);
+      const isPreload = false;
       // Preload: the loading half is the previous driver's, so only the
       // unloading stop is added, carrying their rack odometer for the miles.
       const loading = isPreload ? null : buildScannedStop(data.loading, "Loading", invoice, data.rack);
@@ -2265,7 +2279,7 @@ function addStop() {
         unloading.preload = true;
         unloading.preloadOdo = cleanScanOdometer(data.loading && data.loading.odometer) || "";
       }
-      if (preloadBox) preloadBox.checked = false;
+
       const found = [loading, unloading].filter(Boolean);
       if (!found.length) {
         throw new Error("Couldn't read the times or mileage on that ticket. Try a clearer, flatter photo.");
